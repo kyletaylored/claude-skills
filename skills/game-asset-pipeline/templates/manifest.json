@@ -1,0 +1,18 @@
+{
+  "assets": [
+    {
+      "id": "example_goblin",
+      "name": "Goblin Grunt",
+      "kind": "character",
+      "batch": 1,
+      "tier": "draft",
+      "rig": "biped",
+      "animations": ["preset:idle", "preset:walk", "preset:slash", "preset:hurt"],
+      "description": "Small cheeky goblin foot soldier with oversized pointed ears, a leather cap and a patched tunic",
+      "palette": "olive green skin #6b8e23, brown leather #7a4a24, faded red cloth #b04040",
+      "concept": { "prompt": "", "ref_images": [] },
+      "notes": "Delete this example once you add your own assets.",
+      "stages": {}
+    }
+  ]
+}
