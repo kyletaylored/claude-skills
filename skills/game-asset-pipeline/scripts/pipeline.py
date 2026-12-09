@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import shutil
@@ -247,6 +248,9 @@ def handle_tripo_failure(a: dict, stage: str, code: int, out: dict) -> bool:
     record(a, stage, status="failed", error=err, exit_code=code, suggestion=out.get("suggestion"),
            task_id=out.get("task_id") or stage_rec(a, stage).get("task_id"))
     print(f"[err]  {a['id']}: {err}")
+    if code == 7 and not out.get("task_id"):
+        # Every pipeline task has a --name, so the CLI's history can find it again without resubmitting.
+        print(f"       find it with `tripo history`; if it ran, `tripo task get @{a['id']}-{stage} --download`")
     if code in STOP_CODES:
         print(f"stopping: {STOP_CODES[code]}")
         return True
@@ -269,13 +273,41 @@ def tier_cfg(proj: Project, a: dict) -> dict:
     return tiers[t]
 
 
-def model_params(proj: Project, a: dict) -> list[str]:
+def model_attempt(a: dict) -> int:
+    """1 for the first generation of an asset's model, 2 for the first redo, and so on."""
+    past = sum(1 for h in a.get("history", []) if h.get("stage") == "model")
+    current = stage_rec(a, "model").get("status") in ("done", "approved", "rejected")
+    return past + (1 if current else 0) + 1
+
+
+def model_seeds(proj: Project, a: dict, params: dict) -> dict:
+    """Fixed seeds per asset and attempt, so a run can be reproduced from the manifest. A redo gets new
+    seeds (a new attempt), and seeds set in tripo_params always win. Off with "fixed_seeds": false."""
+    if not proj.config.get("fixed_seeds", True):
+        return {}
+    keys = ["model_seed"] + ([] if params.get("texture") is False else ["texture_seed"])
+    out = {}
+    for k in keys:
+        if k not in params:
+            h = hashlib.sha256(f"{proj.config.get('project', '')}:{a['id']}:{k}:{model_attempt(a)}".encode())
+            out[k] = int(h.hexdigest()[:8], 16) % 2_000_000_000
+    return out
+
+
+def model_param_dict(proj: Project, a: dict) -> dict:
     tc = tier_cfg(proj, a)
     params = dict(tc.get("params", {}))
     fl = a.get("face_limit") or proj.config.get("face_limits", {}).get(a.get("kind", ""), None)
     if fl and "face_limit" not in params:
         params["face_limit"] = fl
     params.update(a.get("tripo_params", {}))
+    params.update(model_seeds(proj, a, params))
+    return params
+
+
+def model_params(proj: Project, a: dict) -> list[str]:
+    tc = tier_cfg(proj, a)
+    params = model_param_dict(proj, a)
     out = ["--model", tc["model"]]
     for k, v in params.items():
         out += ["-p", f"{k}={json.dumps(v) if isinstance(v, (bool, list, dict)) else v}"]
@@ -719,7 +751,9 @@ def cmd_model(args) -> None:
         else:
             total += est
         warn = f"  warnings: {'; '.join(plan.get('warnings', []))}" if plan.get("warnings") else ""
-        print(f"  {a['id']:28s} tier {a.get('tier', ''):9s} {plan.get('model', ''):16s} est {est if est is not None else '?'} credits{warn}")
+        seeds = " ".join(f"{k}={v}" for k, v in model_param_dict(proj, a).items() if k.endswith("_seed"))
+        print(f"  {a['id']:28s} tier {a.get('tier', ''):9s} {plan.get('model', ''):16s} est {est if est is not None else '?'} credits"
+              + (f"  ({seeds})" if seeds else "") + warn)
     print(f"\nEstimated total: {total:g} credits" + (f" plus unestimated: {', '.join(unknown)}" if unknown else "")
           + " (Tripo list price for generation; failed tasks are refunded).")
     bal = tripo_balance()
@@ -731,6 +765,7 @@ def cmd_model(args) -> None:
         print("\nPlan only. Re-run with --confirm after the user agrees to this spend.")
         return
     for a in chosen:
+        seeds = {k: v for k, v in model_param_dict(proj, a).items() if k.endswith("_seed")}
         code, out = tripo(model_job(proj, a, dry=False))
         if code != 0:
             if handle_tripo_failure(a, "model", code, out):
@@ -740,7 +775,7 @@ def cmd_model(args) -> None:
             continue
         mf = first_file(out, MODEL_EXT)
         pv = out.get("preview") or first_file(out, IMAGE_EXT, prefer=("preview",))
-        record(a, "model", status="done", source=None, engine_file=None, studio_credits=None,
+        record(a, "model", status="done", source=None, engine_file=None, studio_credits=None, seeds=seeds or None,
                task_id=out.get("task_id"), credits=out.get("credits_consumed"),
                model_file=rel(proj.root, mf) if mf else None, preview=rel(proj.root, pv) if pv else None, error=None)
         proj.save()
@@ -777,9 +812,7 @@ def studio_job(proj: Project, a: dict) -> dict:
     if params.get("pbr"):
         args["pbr"] = True
     # A redo is a new operation, so it needs a new key; a retry of the same one must reuse it.
-    attempt = 1 + sum(1 for h in a.get("history", []) if h.get("stage") == "model")
-    attempt += 1 if stage_rec(a, "model").get("status") in ("done", "approved", "rejected") else 0
-    args["idempotency_key"] = f"{proj.config.get('project', 'game')}-{a['id']}-model-{attempt}"
+    args["idempotency_key"] = f"{proj.config.get('project', 'game')}-{a['id']}-model-{model_attempt(a)}"
     prep = stage_rec(a, "prep")
     views = prep.get("views") or {}
     if tc.get("input") == "multiview" and "front" in views and len(views) >= 2:
@@ -1071,10 +1104,127 @@ def cmd_export(args) -> None:
             credits = out.get("credits_consumed") or 0
             src = first_file(out, MODEL_EXT) or src
         shutil.copy(proj.path(src), dest)
-        record(a, "export", status="done", file=rel(proj.root, dest), source=rel(proj.root, src), credits=credits, error=None)
+        record(a, "export", status="done", file=rel(proj.root, dest), source=rel(proj.root, src), credits=credits, error=None,
+               optimized=None)  # a new export replaces any optimized file
         proj.save()
         print(f"[ok]   {a['id']}: {rel(proj.root, dest)}")
     print("\nNext: optional Blender QA, load it in the game, then `approve export <ids>`.")
+
+
+# ---------------------------------------------------------------- optimize: web delivery (free, local)
+
+GLTF_TRANSFORM_VERSION = "4.5.1"
+OPTIMIZE_DEFAULTS = {"geometry": "meshopt", "textures": "webp", "texture_size": 1024, "lods": [], "max_kb": {}}
+
+
+def gltf_transform_cmd() -> list[str]:
+    exe = shutil.which("gltf-transform")
+    if exe:
+        return [exe]
+    npx = shutil.which("npx")
+    if npx:
+        return [npx, "--yes", f"@gltf-transform/cli@{GLTF_TRANSFORM_VERSION}"]
+    die("needs Node: install @gltf-transform/cli (`npm install -g @gltf-transform/cli`), or put npx on PATH "
+        "(with fnm: `fnm env --shell powershell | Out-String | Invoke-Expression`)")
+    raise SystemExit
+
+
+def optimize_steps(src: Path, dest: Path, cfg: dict) -> list[tuple[list[str], Path]]:
+    """gltf-transform commands for one file: the optimized file, then one per LOD ratio."""
+    opts = ["--compress", str(cfg["geometry"]), "--texture-compress", str(cfg["textures"]),
+            "--simplify", "false"]  # Tripo already met the face budget; don't reshape approved models
+    if cfg.get("texture_size"):
+        opts += ["--texture-size", str(cfg["texture_size"])]
+    steps = [(["optimize", str(src), str(dest), *opts], dest)]
+    for i, ratio in enumerate(cfg.get("lods") or [], start=1):
+        lod = dest.with_name(f"{dest.stem}.lod{i}.glb")
+        tmp = dest.with_name(f"{dest.stem}.lod{i}.tmp.glb")
+        steps.append((["simplify", str(src), str(tmp), "--ratio", str(ratio), "--error", "0.001"], tmp))
+        steps.append((["optimize", str(tmp), str(lod), *opts], lod))
+    return steps
+
+
+def cmd_optimize(args) -> None:
+    """Shrink exported GLBs for browsers and kiosks: meshopt geometry, WebP or KTX2 textures, optional LODs.
+    Keeps an unoptimized copy for Blender QA and re-runs."""
+    proj = Project(find_root(args.project))
+    cfg = {**OPTIMIZE_DEFAULTS, **(proj.config.get("export", {}).get("optimize") or {})}
+    if cfg["textures"] == "ktx2" and not (shutil.which("ktx") or shutil.which("toktx")):
+        die("textures: ktx2 needs KTX-Software (`ktx` on PATH). Use \"webp\", or install it from "
+            "github.com/KhronosGroup/KTX-Software/releases")
+    jobs: list[tuple[dict | None, Path, Path]] = []
+    if args.file:
+        src = Path(args.file).resolve()
+        jobs.append((None, src, Path(args.out).resolve() if args.out else src.with_name(f"{src.stem}.web.glb")))
+    else:
+        for a in proj.assets:
+            if args.only and a["id"] not in args.only:
+                continue
+            if args.batch is not None and a.get("batch") != args.batch:
+                continue
+            e = stage_rec(a, "export")
+            if e.get("status") not in ("done", "approved") or not e.get("file"):
+                if args.only:
+                    print(f"[skip] {a['id']}: not exported yet")
+                continue
+            if Path(e["file"]).suffix.lower() != ".glb":
+                if args.only:
+                    print(f"[skip] {a['id']}: {Path(e['file']).suffix} export; optimize is for GLB (web) engines")
+                continue
+            if e.get("optimized") and not args.redo:
+                if args.only:
+                    print(f"[skip] {a['id']}: already optimized (add --redo after a new export)")
+                continue
+            # A re-run starts again from the kept original, never from an already optimized file.
+            src = proj.path(e["optimized"]["unoptimized"]) if e.get("optimized") else proj.path(e["file"])
+            jobs.append((a, src, proj.path(e["file"])))
+    if not jobs:
+        print("nothing to optimize (needs approved or done GLB exports)")
+        return
+    print(f"gltf-transform {GLTF_TRANSFORM_VERSION} (free, local): geometry {cfg['geometry']}, textures {cfg['textures']}"
+          + (f" max {cfg['texture_size']}px" if cfg.get("texture_size") else "") + (f", LODs {cfg['lods']}" if cfg.get("lods") else ""))
+    if not args.confirm:
+        for a, src, dest in jobs:
+            print(f"  {(a or {}).get('id', src.name):28s} {rel(proj.root, src)} -> {rel(proj.root, dest)}")
+        print("\nPlan only (free, but it rewrites the exported files). Re-run with --confirm.")
+        return
+    tool = gltf_transform_cmd()
+    budgets = cfg.get("max_kb") or {}
+    for a, src, dest in jobs:
+        label = a["id"] if a else src.name
+        if a is not None:
+            keep = proj.asset_dir(a) / "export" / f"{a['id']}.unoptimized.glb"
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            if src.resolve() != keep.resolve():
+                shutil.copy(src, keep)
+            src = keep
+        failed = None
+        for cmd, out in optimize_steps(src, dest, cfg):
+            res = subprocess.run(tool + cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 encoding="utf-8", errors="replace")
+            if res.returncode != 0 or not out.exists():
+                failed = res.stdout.strip()[-800:] or f"gltf-transform exited {res.returncode}"
+                break
+        for tmp in dest.parent.glob(f"{dest.stem}.lod*.tmp.glb"):
+            tmp.unlink(missing_ok=True)
+        if failed:
+            print(f"[err]  {label}: {failed}")
+            if a is not None and src != dest and not dest.exists():
+                shutil.copy(src, dest)  # never leave the game without its model
+            continue
+        before, after = src.stat().st_size / 1024, dest.stat().st_size / 1024
+        lods = sorted(dest.parent.glob(f"{dest.stem}.lod[0-9]*.glb"))
+        limit = budgets.get((a or {}).get("kind", ""), budgets.get("default"))
+        note = f"  over the {limit} KB budget" if limit and after > limit else ""
+        print(f"[ok]   {label}: {before:,.0f} KB -> {after:,.0f} KB ({100 * after / before:.0f}%)"
+              + (f", {len(lods)} LODs" if lods else "") + note)
+        if a is not None:
+            e = stage_rec(a, "export")
+            e["optimized"] = {"unoptimized": rel(proj.root, src), "kb_before": round(before), "kb_after": round(after),
+                              "lods": [rel(proj.root, p) for p in lods], "settings": cfg, "updated": now()}
+            proj.save()
+    print("\nNext: load the optimized files in the game (GLTFLoader needs MeshoptDecoder, and KTX2Loader for ktx2), "
+          "check they look the same, then approve export.")
 
 
 # ---------------------------------------------------------------- Blender QA (free, read-only)
@@ -1101,6 +1251,9 @@ def find_blender(proj: Project | None) -> str | None:
 
 def qa_target(proj: Project, a: dict) -> str | None:
     e = stage_rec(a, "export")
+    opt = e.get("optimized") or {}
+    if opt.get("unoptimized") and proj.path(opt["unoptimized"]).exists():
+        return opt["unoptimized"]  # Blender may not read meshopt/WebP; the optimized file has the same content
     if e.get("file") and proj.path(e["file"]).exists():
         return e["file"]
     r = stage_rec(a, "rig")
@@ -1391,6 +1544,15 @@ def main() -> None:
     p.add_argument("--batch", type=int)
     p.add_argument("--measure", action="store_true", help="only report the foot angles")
     p.set_defaults(fn=cmd_fix_feet)
+
+    p = sub.add_parser("optimize", help="free, local: meshopt + WebP/KTX2 + optional LODs on GLB exports, for web engines")
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--batch", type=int)
+    p.add_argument("--file", help="optimize any GLB instead of manifest exports")
+    p.add_argument("--out", help="with --file: output path (default <name>.web.glb)")
+    p.add_argument("--redo", action="store_true", help="optimize again from the kept original")
+    p.add_argument("--confirm", action="store_true", help="write the files (it is free, but replaces exported files)")
+    p.set_defaults(fn=cmd_optimize)
 
     p = sub.add_parser("angle", help="Blender (free): render models from the game camera's angle, front/side/top, on one sheet")
     p.add_argument("--only", nargs="*")

@@ -2,6 +2,7 @@
   "project": "",
   "engine": "other",
   "default_tier": "draft",
+  "fixed_seeds": true,
   "concept": {
     "style": "",
     "style_lock": "No text, labels, logos or watermarks. No busy backgrounds, dramatic lighting or motion blur. No cropped feet.",
@@ -113,6 +114,13 @@
       "weapon": "weapons",
       "environment": "environment"
     },
-    "convert": {}
+    "convert": {},
+    "optimize": {
+      "geometry": "meshopt",
+      "textures": "webp",
+      "texture_size": 1024,
+      "lods": [],
+      "max_kb": {"default": 1500}
+    }
   }
 }

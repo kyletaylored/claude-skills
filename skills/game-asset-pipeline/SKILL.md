@@ -40,6 +40,7 @@ uv run ~/.claude/skills/game-asset-pipeline/scripts/pipeline.py <command>
 | `qa [--only ids] [--batch N] [--file path]` | Inspects models in background Blender (free, read-only): triangles vs budget, size, origin, bones, animation clips. |
 | `angle [--only ids] [--batch N] [--stage model\|final]` | Blender (free): front and side from the game camera's height plus top-down, one sheet. Tripo's previews only show the front. |
 | `studio-plan [--only ids] [--batch N]` / `studio-import model\|rig <id> --file x.glb` | Free: the Studio MCP route, which spends Studio plan credits instead of API credits. See `references/studio-mcp.md`. |
+| `optimize [--only ids] [--batch N] [--file x.glb] [--confirm]` | Free, local: meshopt geometry + WebP/KTX2 textures + optional LODs on GLB exports, for web engines and kiosks. Keeps the original for `qa`. |
 | `skip-prep <ids>` | Free: models straight from an approved concept that is already one clean view (unrigged assets only). |
 | `fix-feet [--only ids] [--batch N] [--measure]` | Blender (free): levels planted feet that Tripo's animations tilt, in a new GLB that export and qa then use. |
 | `review <stage> [--only ids]` | Contact sheet PNG of results waiting for review, plus `tripo view` commands for 3D. |
@@ -68,7 +69,7 @@ Stages 5 and 6 can run through the Tripo Studio MCP instead of the CLI, to spend
 
 **6. Rig and animate (Tripo).** Only for `rig` other than `none`: rig check, rig, up to 5 preset animations. Run `qa` and `fix-feet --measure` before the gate. Gate: user watches the animations in `tripo view`.
 
-**7. Export.** Copies (or converts, for FBX engines) into the engine's asset folder, then `qa` on the final file. Live Blender fixes are optional (`references/blender-qa.md`). Integration notes per engine in `references/engines.md`; for code-only engines, its preview check is required. Gate: user has seen it working in the game.
+**7. Export.** Copies (or converts, for FBX engines) into the engine's asset folder, then `qa` on the final file. Web engines then run `optimize` (free) before the gate. Live Blender fixes are optional (`references/blender-qa.md`). Integration notes per engine in `references/engines.md`; for code-only engines, its preview check is required. Gate: user has seen it working in the game.
 
 ## When to stop and ask
 

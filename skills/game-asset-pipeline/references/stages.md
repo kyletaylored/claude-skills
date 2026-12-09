@@ -87,12 +87,13 @@ Skeleton choice: `rig.spec` in `pipeline.json` (`tripo`, `mixamo`, `unity`, `unr
 1. `export --batch N`. A GLB engine copies the file for free; an FBX engine or any `export.convert` option runs Tripo's convert (paid, plan first). For a code-only engine, follow "Checking a code-model export" in `engines.md` before going further: that check is not optional.
 2. `qa --batch N` on the exported files (origin at the feet, size, clips). Live Blender fixes are optional, see `blender-qa.md`.
 3. Load it in the game (`engines.md` has per-engine notes). The user checks scale against the other assets, facing direction, and that animations play.
-4. `approve export <ids>`. The asset is done.
+4. Web engines (three.js, Babylon, Godot web, arcade kiosks): `optimize --batch N` prints the plan, `--confirm` rewrites each exported GLB with meshopt geometry and WebP textures capped at `export.optimize.texture_size` (KTX2 if KTX-Software is installed and `textures: "ktx2"`), plus LODs for each ratio in `lods`. It's free and keeps the original as `assets/<id>/export/<id>.unoptimized.glb`, which `qa` keeps reading. The game's GLTFLoader needs `setMeshoptDecoder(MeshoptDecoder)` (and a KTX2Loader for KTX2). Check the optimized model in the game looks the same, and report sizes against `max_kb`.
+5. `approve export <ids>`. The asset is done.
 
 ## Recovering from failures
 
 - Each failure is in `manifest.json` under the stage, with `error`, `exit_code` and Tripo's `suggestion`.
 - Exit 4 (credits): stop everything, tell the user, `tripo topup`.
 - Exit 6 (task failed): credits are refunded. Re-running the stage for that asset is a new paid task, so ask first.
-- Exit 7 (network): the task may exist and be billed. Check `tripo task list` and `tripo balance` before anything else; download with `tripo task get <id> --download` rather than re-running.
+- Exit 7 (network) or an interrupted run: the task may exist and be billed. Every pipeline task is named `<id>-<stage>`, so `tripo history` finds it; download with `tripo task get @<id>-<stage> --download` (or the task id) rather than re-running, and tell the user before anything else is paid for.
 - Tripo outputs expire after 7 days. Downstream stages use task ids, so finish an asset's stages within a week, or the model must be re-imported (`tripo model import <file>`).

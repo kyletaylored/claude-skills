@@ -2,6 +2,29 @@
 
 Checked against tripo-cli 0.11.5 on 2026-12-04. The CLI bundles current docs: `tripo docs --topic commands/make` (also `commands/generate`, `commands/process`, `commands/batch`, `common-errors`, `examples/animation`). Read those when something here looks out of date.
 
+The CLI also ships Tripo's own agent skill inside its npm package (`node_modules/tripo-cli/skill/SKILL.md`, the same text `tripo docs` prints). This pipeline is the gated layer on top of it: don't run that skill's commands directly for pipeline assets, or the manifest loses track of them.
+
+## Models (checked against tripo-cli 0.11.5 on 2026-12-09)
+
+| Alias | Wire value | Notes |
+|---|---|---|
+| `tripo-v3.1` | `v3.1-20260211` | H3.1. The draft and standard tiers. The only model with `smart_low_poly`, `generate_parts`, `geometry_quality` |
+| `tripo-p2` | `P2-20260801` | P2, the CLI default when `--model` is omitted (so always pass it). 100–130 credits for any input, no add-ons |
+| `tripo-p1` | `P1-20260311` | Lower-cost low-poly, face_limit 50–20,000. No published price, so plans can't estimate it. Worth a pilot for draft props |
+| `tripo-v3.0` | `v3.0-20250812` | Legacy. `v2.5` is retired and rejected |
+
+## Seeds (reproducible runs)
+
+The pipeline sends a fixed `model_seed` and `texture_seed` per asset and attempt (`fixed_seeds` in `pipeline.json`, on unless set to `false`) and records them under the model stage in the manifest. A redo is a new attempt, so it gets new seeds. To repeat a result exactly, copy the recorded seeds into the asset's `tripo_params`. Tripo doesn't record random seeds anywhere, so without this a good result can't be reproduced.
+
+Colors wrong but shape right? Re-texture instead of regenerating: `tripo model texture <task> --texture-quality detailed` (10–30 credits) is cheaper than a new model (30–55) and keeps the approved geometry.
+
+Other generation options:
+- `texture=false`: bare geometry, saves the texture credits. For prints, or to re-texture later.
+- `export_uv=false`: smaller and faster; UVs are made at the texture stage instead.
+- `compress=geometry`: meshopt at generation. Leave it off: `optimize` does it after QA, and Blender may not read meshopt.
+- `negative_prompt`: text-to-model only, so this pipeline doesn't use it.
+
 ## Tiers
 
 Defined in `art-pipeline/pipeline.json` → `tiers`; edit per project.

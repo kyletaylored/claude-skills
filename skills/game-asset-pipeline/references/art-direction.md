@@ -31,6 +31,17 @@ Steer the style toward these unless the user has a strong reason not to:
 - No long hair, capes, tails that touch the ground, thin spindly parts, or transparent and glowing volumes. If a design needs them, keep them short and chunky.
 - Characters that share a body plan (same height and proportions) can share animations and swap armor and weapons.
 
+## Spending credits where they show (from Tripo's own cookbook projects)
+
+Decide per asset in the manifest whether it needs a generated model at all:
+
+- **Generate** only what the player reads by its silhouette: characters, creatures, hero props, anything rigged or picked up.
+- **Don't generate** flat or distant things (wall panels, floors, posters, far-off clutter). Use a primitive with a texture, a kit piece, or a free CC0 asset (Kenney, Poly Haven), and record its license in the manifest description.
+- **Bundle** things that always appear together (a workbench with its tools on top) into one asset, instead of one per object.
+- **One clean reference per model.** Never crop one object out of a scene image for image-to-3D; give each asset its own sheet.
+- **Blockout first** for scenes: place grey boxes at the right sizes in the engine, agree the layout and camera, then replace boxes with approved models at a uniform scale.
+- **Names**: asset ids read `category_thing` or `category_thing_variant` (`prop_wrench`, `mech_arm_damaged`), so files sort by kind.
+
 ## Output
 
 1. 2 or 3 named directions in words with a recommendation.
