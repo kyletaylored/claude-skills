@@ -24,6 +24,10 @@ A project's own `.claude/agents/` file with the same name wins over these.
 | `verifier` | Haiku | Runs type check, lint, tests or build and reports failures only |
 | `visual-check` | Sonnet | Browser screenshots and console checks of a page or game, reported as text |
 
+`user-claude.md` holds working rules for every project: when to hand work to these
+agents, and keeping sessions short. `~/.claude/CLAUDE.md` is one line that imports it:
+`@~/Documents/server/github/claude-skills/user-claude.md`.
+
 ## Usage report
 
 `scripts/usage_report.py` reads Claude Code's session transcripts and shows where tokens
@@ -32,6 +36,16 @@ went (by project, model, subagent and tool output). The first baseline is in
 
 ```powershell
 uv run --no-project python -I scripts/usage_report.py --since 2026-12-11
+```
+
+`scripts/benchmark.ps1` runs three fixed read-only tasks on Opus, with and without
+subagents, and prints cost, time and turns for each. Its correct answers and the first
+results are in the same baseline document. It needs `claude` on PATH with a current login
+(`claude auth login`), and the `edgewrath` and `decoy-board` repos under `-Root`
+(default `~/Documents/server/github`). Results go to `$env:TEMP\claude-bench\<date>`.
+
+```powershell
+pwsh scripts/benchmark.ps1
 ```
 
 ## Use on a machine
