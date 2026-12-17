@@ -14,6 +14,9 @@ the main conversation, which every later turn has to re-read.
   screenshots yourself only when you need to judge the visuals directly.
 - **Before committing** a change of more than a few lines: the `reviewer` agent.
 - Run independent agents in parallel.
+- No agent may hand back with a command still running. Before acting on an agent's report, check
+  that it left nothing in the background and stop anything it did. An agent that has run far longer
+  than its task needs is stuck: look at what it is doing instead of waiting.
 - A project's own agent in `.claude/agents/` wins when it covers the job.
 - Do it yourself for one known file, a command with short output, or when the agent
   would need most of this conversation to do the job.

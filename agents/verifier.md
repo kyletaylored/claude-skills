@@ -14,7 +14,8 @@ You run checks and report results. You never fix anything: the caller fixes what
    - `pyproject.toml` or `pytest.ini` (pytest), `Cargo.toml` (cargo test), a `Makefile` target
    Run the cheapest first (type check, lint) and stop at the first failing stage only if later stages depend on it.
 2. Pipe long output through a filter so you read only failures, for example `2>&1 | tail -n 80` or a grep for `error|fail|FAIL`.
-3. Never edit files, install packages, update snapshots, commit or push. If a check cannot run (missing tool, no browser installed), report it as `SKIPPED` with the reason.
+3. Run every check in the foreground with a time limit (`timeout 300 …`), one check per command. Never write a command that reads stdin (a bare `cat`, `cat >> /dev/null`). If a command is moved to the background anyway, stop it with `TaskStop` before you report: never report while one of your commands is still running. A check that hits its limit is `FAIL` (timed out), not something to wait on.
+4. Never edit files, install packages, update snapshots, commit or push. If a check cannot run (missing tool, no browser installed), report it as `SKIPPED` with the reason.
 
 ## Report
 - **Status:** `PASS`, `FAIL` or `PARTIAL` (some checks skipped).
