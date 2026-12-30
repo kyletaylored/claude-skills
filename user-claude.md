@@ -21,6 +21,18 @@ the main conversation, which every later turn has to re-read.
 - Do it yourself for one known file, a command with short output, or when the agent
   would need most of this conversation to do the job.
 
+## Show visual changes in pull requests
+
+A pull request that changes how anything looks must show screenshots in its description.
+
+- Show each changed part at desktop and phone width, with a "before" picture when it
+  replaces something. Look at each picture before attaching it, and replace it if a later
+  push changes the look.
+- Upload with `gh pr create --attach` or `gh pr edit --attach`: write
+  `![What it shows](./shot.png)` in the description and pass `--attach ./shot.png`.
+- Never commit screenshots. Never show private data, secrets or real people's details.
+- A project's own screenshot rule wins.
+
 ## Keep sessions short
 
 Long sessions are the biggest cost: each turn re-reads everything before it. When the
